@@ -226,10 +226,15 @@ export const createBot = ({ store, tg, checker, allowed, maxSubs = 10 }) => {
 
   // long polling：不需要公開網址或 webhook
   const start = async (signal) => {
-    await tg.call('setMyCommands', { commands: COMMANDS });
     let offset = 0;
+    let menuRegistered = false;
     while (!signal.aborted) {
       try {
+        // 放在迴圈內：開機時網路還沒好也只是稍後重試，不會讓程式結束
+        if (!menuRegistered) {
+          await tg.call('setMyCommands', { commands: COMMANDS });
+          menuRegistered = true;
+        }
         const updates = await tg.call(
           'getUpdates',
           { offset, timeout: 30, allowed_updates: ['message', 'callback_query'] },

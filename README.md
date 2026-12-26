@@ -12,8 +12,35 @@
 npm install
 npx playwright install chromium
 cp .env.example .env   # 填入 TELEGRAM_BOT_TOKEN 與 TELEGRAM_CHAT_ID
-docker-compose up -d   # redis
+docker compose up -d redis
 npm start
+```
+
+## 在 Mac server 上執行（Docker）
+
+需要 Docker Desktop 或 OrbStack，並設為登入時自動啟動。
+
+```bash
+git clone https://github.com/hanc1027/house-notify
+cd house-notify
+cp .env.example .env        # 填入 TELEGRAM_BOT_TOKEN 與 TELEGRAM_CHAT_ID
+docker compose up -d --build
+docker compose logs -f app  # 看 log
+```
+
+- 更新：`git pull && docker compose up -d --build`
+- 停止：`docker compose down`（加 `-v` 會刪掉所有訂閱）
+- 讓 Mac 不睡眠：`sudo pmset -a sleep 0`
+- 重開機後要能自動恢復，需開啟 Mac 的自動登入（Docker 在登入後才啟動）
+- 同一個 bot token 同時只能有一個程式在執行
+
+## 訂閱資料
+
+存在 Redis（Docker volume `redis-data`，已開啟 AOF）。
+
+```bash
+docker compose exec redis redis-cli smembers users
+docker compose exec redis redis-cli hgetall user:<chatId>:subs
 ```
 
 ## Telegram 指令

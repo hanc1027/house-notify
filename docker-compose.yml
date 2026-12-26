@@ -1,12 +1,28 @@
 services:
+  app:
+    build: .
+    container_name: house_notify_app
+    env_file: .env
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      TZ: Asia/Taipei
+    depends_on:
+      - redis
+    init: true
+    shm_size: 1gb
+    restart: unless-stopped
+
   redis:
     image: redis:7
     container_name: house_notify_redis
+    # AOF：訂閱資料在當機時也不易遺失
+    command: redis-server --appendonly yes
     ports:
       - "127.0.0.1:6379:6379"
     volumes:
       - redis-data:/data
-    restart: always
+    restart: unless-stopped
 
 volumes:
   redis-data:
