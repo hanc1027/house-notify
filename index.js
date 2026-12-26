@@ -9,7 +9,6 @@ import { createBot, parseAllowed } from './bot.js';
 
 const {
   TELEGRAM_BOT_TOKEN,
-  TELEGRAM_CHAT_ID,
   ALLOWED_USER_IDS,
   CRON_SCHEDULE = '*/5 * * * *',
 } = process.env;
@@ -31,9 +30,9 @@ const fetchHouses = createCrawler({
   itemSelector: process.env.TARGET_ITEM_ELEMENT || undefined,
   infoSelector: process.env.TARGET_ITEM_INFO_ELEMENT || undefined,
 });
-const checker = createChecker({ store, tg, fetchHouses });
-// 沒設定 ALLOWED_USER_IDS 時只開放給原本的 TELEGRAM_CHAT_ID
-const allowed = parseAllowed(ALLOWED_USER_IDS || TELEGRAM_CHAT_ID);
+const allowed = parseAllowed(ALLOWED_USER_IDS);
+const isAllowed = (userId) => allowed.size === 0 || allowed.has(String(userId));
+const checker = createChecker({ store, tg, fetchHouses, isAllowed });
 const bot = createBot({ store, tg, checker, allowed });
 
 const controller = new AbortController();

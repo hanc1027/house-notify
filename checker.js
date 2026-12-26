@@ -3,7 +3,7 @@ import { buildBatches, subLabel, updateMinutes } from './format.js';
 const FAILURE_ALERT = 3;
 const PREVIEW_SIZE = 5;
 
-export const createChecker = ({ store, tg, fetchHouses }) => {
+export const createChecker = ({ store, tg, fetchHouses, isAllowed = () => true }) => {
   // 所有爬取工作排成一條隊伍，同一時間只開一個瀏覽器，也避免重複通知
   let tail = Promise.resolve();
   const enqueue = (job) => {
@@ -85,6 +85,8 @@ export const createChecker = ({ store, tg, fetchHouses }) => {
     roundRunning = true;
     try {
       for (const chatId of await store.listUsers()) {
+        // 事後加上白名單時，名單外帳號的訂閱也要停止抓取
+        if (!isAllowed(chatId)) continue;
         for (const sub of await store.listSubs(chatId)) {
           if (!sub.paused) await safeCheck(chatId, sub.id);
         }

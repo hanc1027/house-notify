@@ -1,5 +1,6 @@
 // 所有 Redis 存取。資料以 Telegram chat id 區分，每個帳號各自獨立。
 const USERS = 'users';
+const REGISTERED = 'registered';
 const subsKey = (chatId) => `user:${chatId}:subs`;
 const seqKey = (chatId) => `user:${chatId}:subseq`;
 const seenKey = (chatId) => `user:${chatId}:seen`;
@@ -15,6 +16,15 @@ return 1
 `;
 
 export const createStore = (redis) => ({
+  // 第一次 /start 時登記；重複呼叫不會覆蓋原本的時間
+  async register(userId) {
+    await redis.hsetnx(REGISTERED, String(userId), new Date().toISOString());
+  },
+
+  async isRegistered(userId) {
+    return (await redis.hexists(REGISTERED, String(userId))) === 1;
+  },
+
   async addSub(chatId, { url, name = '' }) {
     const id = await redis.incr(seqKey(chatId));
     const sub = { id, url, name, paused: false, initialized: false, failures: 0 };

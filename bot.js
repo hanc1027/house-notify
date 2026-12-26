@@ -19,7 +19,7 @@ const HELP = [
   ...COMMANDS.map((c) => `/${c.command} — ${escapeHtml(c.description)}`),
 ].join('\n');
 
-// allowed: 以逗號分隔的 Telegram user id；'*' 代表開放所有人
+// 選填的白名單（逗號分隔的 Telegram user id）；留空代表所有人都能 /start
 export const parseAllowed = (value) =>
   new Set((value ?? '').split(',').map((s) => s.trim()).filter(Boolean));
 
@@ -27,7 +27,7 @@ export const createBot = ({ store, tg, checker, allowed, maxSubs = 10 }) => {
   const selections = new Map(); // chatId -> Set<subId>，/remove 多選用
   const checking = new Set(); // 避免連按 /check 塞爆佇列
 
-  const isAllowed = (userId) => allowed.has('*') || allowed.has(String(userId));
+  const isAllowed = (userId) => allowed.size === 0 || allowed.has(String(userId));
 
   // 「1 3」「1,3」都接受
   const parseIds = (args) =>
@@ -161,6 +161,13 @@ export const createBot = ({ store, tg, checker, allowed, maxSubs = 10 }) => {
     }
 
     const match = text.match(/^\/(\w+)(?:@\w+)?\s*([\s\S]*)$/);
+    if (match?.[1] === 'start') {
+      await store.register(from.id);
+      return tg.sendMessage(chatId, HELP);
+    }
+    if (!(await store.isRegistered(from.id))) {
+      return tg.sendMessage(chatId, '請先輸入 /start 啟用。');
+    }
     if (!match) {
       return extractUrls(text).length > 0 ? add(chatId, text) : tg.sendMessage(chatId, HELP);
     }
@@ -187,7 +194,7 @@ export const createBot = ({ store, tg, checker, allowed, maxSubs = 10 }) => {
 
   const onCallback = async ({ id, from, message, data }) => {
     await tg.call('answerCallbackQuery', { callback_query_id: id });
-    if (!message || !isAllowed(from.id)) return;
+    if (!message || !isAllowed(from.id) || !(await store.isRegistered(from.id))) return;
     const chatId = String(message.chat.id);
     const edit = (text, extra = {}) =>
       tg.call('editMessageText', {

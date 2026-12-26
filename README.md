@@ -11,7 +11,7 @@
 ```bash
 npm install
 npx playwright install chromium
-cp .env.example .env   # 填入 TELEGRAM_BOT_TOKEN 與 TELEGRAM_CHAT_ID
+cp .env.example .env   # 填入 TELEGRAM_BOT_TOKEN
 docker compose up -d redis
 npm start
 ```
@@ -23,7 +23,7 @@ npm start
 ```bash
 git clone https://github.com/hanc1027/house-notify
 cd house-notify
-cp .env.example .env        # 填入 TELEGRAM_BOT_TOKEN 與 TELEGRAM_CHAT_ID
+cp .env.example .env        # 填入 TELEGRAM_BOT_TOKEN
 docker compose up -d --build
 docker compose logs -f app  # 看 log
 ```
@@ -45,10 +45,13 @@ docker compose exec redis redis-cli hgetall user:<chatId>:subs
 
 ## Telegram 指令
 
+第一次使用先輸入 `/start` 註冊（user ID 存進 Redis）。任何人都能註冊，要限制的話在 `.env` 設 `ALLOWED_USER_IDS`。
+
 在 591 勾好條件後，把網址直接貼給機器人即可訂閱。每個 Telegram 帳號的訂閱彼此獨立。
 
 | 指令 | 說明 |
 |---|---|
+| `/start` | 註冊並顯示說明 |
 | `/add 網址 [名稱]` | 新增訂閱（直接貼網址也可以） |
 | `/list` | 列出訂閱 |
 | `/remove` | 勾選多組刪除；或 `/remove 1 3` |

@@ -32,7 +32,9 @@ after(async () => {
 });
 beforeEach(() => redis.flushall());
 
-const setup = ({ houses = [], allowed = '1,2' } = {}) => {
+const setup = async ({ houses = [], allowed = '' } = {}) => {
+  await store.register(1);
+  await store.register(2);
   const world = { houses, sent: [], calls: [], failSend: null };
   const tg = {
     async sendMessage(chatId, text, extra) {
@@ -67,7 +69,7 @@ test('只接受 591 列表頁，並改為最新發布排序', () => {
 });
 
 test('新增、多組、列表，帳號之間隔離', async () => {
-  const { world, say, idle } = setup({ houses: [house(1)] });
+  const { world, say, idle } = await setup({ houses: [house(1)] });
   await say(1, `${URL_A} 台北套房`);
   await say(1, `/add ${URL_B}`);
   await say(2, URL_A);
@@ -81,7 +83,7 @@ test('新增、多組、列表，帳號之間隔離', async () => {
 
 test('首次只預覽 5 筆；之後只通知新物件，重疊訂閱不重複', async () => {
   const houses = Array.from({ length: 8 }, (_, i) => house(i + 1));
-  const { world, checker, say, idle } = setup({ houses });
+  const { world, checker, say, idle } = await setup({ houses });
   await say(1, URL_A);
   await idle();
   const preview = world.sent.find((m) => m.text.startsWith('🏠'));
@@ -95,7 +97,7 @@ test('首次只預覽 5 筆；之後只通知新物件，重疊訂閱不重複',
 });
 
 test('發送失敗不記錄，下一輪重送；HTML 有 escape', async () => {
-  const { world, checker, say, idle } = setup({ houses: [house(1)] });
+  const { world, checker, say, idle } = await setup({ houses: [house(1)] });
   await say(1, URL_A);
   await idle();
   world.houses.push(house(2, '<限女> A&B'));
@@ -109,7 +111,7 @@ test('發送失敗不記錄，下一輪重送；HTML 有 escape', async () => {
 });
 
 test('連續 3 次抓不到只警告一次', async () => {
-  const { world, checker, say, idle } = setup();
+  const { world, checker, say, idle } = await setup();
   await say(1, URL_A);
   await idle();
   for (let i = 0; i < 4; i++) await checker.runAll();
@@ -117,7 +119,7 @@ test('連續 3 次抓不到只警告一次', async () => {
 });
 
 test('多選刪除、指定編號刪除、暫停、改名', async () => {
-  const { world, say, press, idle } = setup({ houses: [house(1)] });
+  const { world, say, press, idle } = await setup({ houses: [house(1)] });
   for (const r of [1, 2, 3, 4]) await say(1, `https://rent.591.com.tw/list?region=${r}`);
   await idle();
   await say(1, '/remove');
@@ -136,10 +138,26 @@ test('多選刪除、指定編號刪除、暫停、改名', async () => {
 });
 
 test('不在名單的人不能使用', async () => {
-  const { world, say } = setup({ allowed: '1' });
+  const { world, say } = await setup({ allowed: '1' });
   await say(7, URL_A);
   assert.match(world.sent[0].text, /尚未開放/);
   assert.equal((await store.listSubs('7')).length, 0);
+});
+
+test('要先 /start 註冊才能使用；白名單外的人不能註冊', async () => {
+  const open = await setup();
+  await open.say(7, URL_A);
+  assert.match(open.world.sent.at(-1).text, /\/start/);
+  assert.equal((await store.listSubs('7')).length, 0);
+  await open.say(7, '/start');
+  assert.equal(await store.isRegistered(7), true);
+  await open.say(7, URL_A);
+  await open.idle();
+  assert.equal((await store.listSubs('7')).length, 1);
+
+  const closed = await setup({ allowed: '1' });
+  await closed.say(8, '/start');
+  assert.equal(await store.isRegistered(8), false);
 });
 
 test('訊息分批不超過上限', () => {
@@ -164,6 +182,7 @@ test('crawler 能在真的瀏覽器裡解析（使用仿造頁面）', async () 
 });
 
 test('long polling 端到端（假的 Telegram API）', async () => {
+  await store.register(1);
   const sent = [];
   const controller = new AbortController();
   let served = false;
