@@ -1,0 +1,64 @@
+// 所有 Redis 存取。資料以 Telegram chat id 區分，每個帳號各自獨立。
+const USERS = 'users';
+const subsKey = (chatId) => `user:${chatId}:subs`;
+const seqKey = (chatId) => `user:${chatId}:subseq`;
+const seenKey = (chatId) => `user:${chatId}:seen`;
+
+// 原子地合併欄位；訂閱已被刪除時不會把它寫回來
+const PATCH_SUB = `
+local v = redis.call('hget', KEYS[1], ARGV[1])
+if not v then return 0 end
+local o = cjson.decode(v)
+for k, val in pairs(cjson.decode(ARGV[2])) do o[k] = val end
+redis.call('hset', KEYS[1], ARGV[1], cjson.encode(o))
+return 1
+`;
+
+export const createStore = (redis) => ({
+  async addSub(chatId, { url, name = '' }) {
+    const id = await redis.incr(seqKey(chatId));
+    const sub = { id, url, name, paused: false, initialized: false, failures: 0 };
+    await redis.hset(subsKey(chatId), id, JSON.stringify(sub));
+    await redis.sadd(USERS, String(chatId));
+    return sub;
+  },
+
+  async listSubs(chatId) {
+    const all = await redis.hvals(subsKey(chatId));
+    return all.map((v) => JSON.parse(v)).sort((a, b) => a.id - b.id);
+  },
+
+  async getSub(chatId, id) {
+    const v = await redis.hget(subsKey(chatId), id);
+    return v ? JSON.parse(v) : null;
+  },
+
+  async updateSub(chatId, id, patch) {
+    return (
+      (await redis.eval(PATCH_SUB, 1, subsKey(chatId), id, JSON.stringify(patch))) === 1
+    );
+  },
+
+  async removeSubs(chatId, ids) {
+    if (ids.length === 0) return 0;
+    return redis.hdel(subsKey(chatId), ...ids);
+  },
+
+  listUsers: () => redis.smembers(USERS),
+
+  async filterUnseen(chatId, houses) {
+    if (houses.length === 0) return [];
+    const flags = await redis.smismember(seenKey(chatId), ...houses.map((h) => h.id));
+    return houses.filter((_, i) => !flags[i]);
+  },
+
+  async addSeen(chatId, ids) {
+    if (ids.length > 0) await redis.sadd(seenKey(chatId), ...ids);
+  },
+
+  async clearSeen() {
+    const users = await redis.smembers(USERS);
+    if (users.length > 0) await redis.del(...users.map(seenKey));
+    return users.length;
+  },
+});

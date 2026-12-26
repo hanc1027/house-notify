@@ -1,22 +1,40 @@
-const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
-const TELEGRAM_CHAT_ID = process.env.TELEGRAM_CHAT_ID;
-const TELEGRAM_API_URL = `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`;
+export class TelegramError extends Error {
+  constructor(method, code, description) {
+    super(`Telegram ${method} 失敗 (${code}): ${description}`);
+    this.code = code;
+  }
+}
 
-export const sendMessage = async (text) => {
-  try {
-    const res = await fetch(TELEGRAM_API_URL, {
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export const createTelegram = (token, base = 'https://api.telegram.org') => {
+  const call = async (method, body = {}, { signal, retries = 2 } = {}) => {
+    const res = await fetch(`${base}/bot${token}/${method}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        chat_id: TELEGRAM_CHAT_ID,
+      body: JSON.stringify(body),
+      signal: signal ?? AbortSignal.timeout(30000),
+    });
+    const data = await res.json();
+    if (data.ok) return data.result;
+
+    const wait = data.parameters?.retry_after;
+    if (data.error_code === 429 && wait && retries > 0) {
+      await sleep(wait * 1000);
+      return call(method, body, { signal, retries: retries - 1 });
+    }
+    throw new TelegramError(method, data.error_code, data.description);
+  };
+
+  return {
+    call,
+    sendMessage: (chatId, text, extra = {}) =>
+      call('sendMessage', {
+        chat_id: chatId,
         text,
         parse_mode: 'HTML',
+        link_preview_options: { is_disabled: true },
+        ...extra,
       }),
-    });
-
-    const data = await res.json();
-    console.log('Telegram response: ', data);
-  } catch (error) {
-    console.error('Telegram error: ', error);
-  }
+  };
 };
