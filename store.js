@@ -4,6 +4,8 @@ const REGISTERED = 'registered';
 const subsKey = (chatId) => `user:${chatId}:subs`;
 const seqKey = (chatId) => `user:${chatId}:subseq`;
 const seenKey = (chatId) => `user:${chatId}:seen`;
+const printsKey = (chatId) => `user:${chatId}:prints`;
+const dislikedKey = (chatId) => `user:${chatId}:disliked`;
 
 // 原子地合併欄位；訂閱已被刪除時不會把它寫回來
 const PATCH_SUB = `
@@ -64,6 +66,29 @@ export const createStore = (redis) => ({
 
   async addSeen(chatId, ids) {
     if (ids.length > 0) await redis.sadd(seenKey(chatId), ...ids);
+  },
+
+  // 送出前記下特徵，之後按「不喜歡」時才查得到
+  async saveFingerprint(chatId, houseId, value) {
+    if (value) await redis.hset(printsKey(chatId), houseId, value);
+  },
+
+  async dislike(chatId, houseId) {
+    const value = await redis.hget(printsKey(chatId), houseId);
+    await redis.hset(dislikedKey(chatId), houseId, value ?? '');
+  },
+
+  async undislike(chatId, houseId) {
+    await redis.hdel(dislikedKey(chatId), houseId);
+  },
+
+  // houses: [{ id, fingerprint }]
+  async filterLiked(chatId, houses) {
+    const all = await redis.hgetall(dislikedKey(chatId));
+    const prints = new Set(Object.values(all).filter(Boolean));
+    return houses.filter(
+      (h) => !Object.hasOwn(all, h.id) && !prints.has(h.fingerprint)
+    );
   },
 
   async clearSeen() {

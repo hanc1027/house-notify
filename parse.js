@@ -4,7 +4,9 @@ export const parseHouseItems = (items) => {
     const topTagEl = item.querySelector('.tag .top.tag-item');
     const titleEl = item.querySelector('.item-info-title a.link');
     const priceEl = item.querySelector('.item-info-price .inline-flex-row');
-    // const imgEl = item.querySelector('.image-list img[data-src]');
+    const imgEl =
+      item.querySelector('.image-list img[data-src]') ||
+      item.querySelector('.image-list img');
     const tagEls = item.querySelectorAll('.item-info-tag .tag');
     const houseInfoEl = item.querySelector(
       '.item-info-txt .ic-house.house-home'
@@ -21,7 +23,13 @@ export const parseHouseItems = (items) => {
       : '無標題';
     const link = titleEl ? titleEl.href : '';
     const price = priceEl ? priceEl.innerText.trim() : '無價格';
-    // const image = imgEl ? imgEl.getAttribute('data-src') : '';
+    const rawImage = imgEl
+      ? imgEl.getAttribute('data-src') || imgEl.getAttribute('src') || ''
+      : '';
+    // 排除尚未載入時的 data: 佔位圖
+    const image = /^(https?:)?\/\//.test(rawImage)
+      ? rawImage.replace(/^\/\//, 'https://')
+      : '';
     const tags = [...tagEls].map((el) => el.innerText.trim());
 
     let roomType = '';
@@ -83,7 +91,7 @@ export const parseHouseItems = (items) => {
       isTop,
       title,
       price,
-      // image,
+      image,
       tags,
       roomType,
       area,

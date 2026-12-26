@@ -28,6 +28,8 @@ export const createTelegram = (token, base = 'https://api.telegram.org') => {
 
   return {
     call,
+    sendPhoto: (chatId, photo, caption, extra = {}) =>
+      call('sendPhoto', { chat_id: chatId, photo, caption, parse_mode: 'HTML', ...extra }),
     sendMessage: (chatId, text, extra = {}) =>
       call('sendMessage', {
         chat_id: chatId,

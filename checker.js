@@ -1,9 +1,47 @@
-import { buildBatches, subLabel, updateMinutes } from './format.js';
+import {
+  dislikeButton,
+  fingerprint,
+  formatHouse,
+  subLabel,
+  updateMinutes,
+} from './format.js';
 
 const FAILURE_ALERT = 3;
 const PREVIEW_SIZE = 5;
 
-export const createChecker = ({ store, tg, fetchHouses, isAllowed = () => true }) => {
+export const createChecker = ({
+  store,
+  tg,
+  fetchHouses,
+  isAllowed = () => true,
+  sendGapMs = 1100, // Telegram 同一聊天室約每秒一則
+}) => {
+  // 有圖就送圖片訊息；Telegram 抓不到圖時退回純文字，不能因此漏通知
+  const sendHouse = async (chatId, house, title) => {
+    const caption = formatHouse(house, title);
+    const reply_markup = dislikeButton(house.id);
+    await store.saveFingerprint(chatId, house.id, fingerprint(house));
+    if (house.image) {
+      try {
+        await tg.sendPhoto(chatId, house.image, caption, { reply_markup });
+        return;
+      } catch (error) {
+        if (error.code !== 400) throw error;
+        console.error(`圖片傳送失敗 house=${house.id}:`, error.message);
+      }
+    }
+    await tg.sendMessage(chatId, caption, { reply_markup });
+  };
+
+  // 每送成功一間就記錄，失敗的下一輪重送
+  const sendHouses = async (chatId, houses, title) => {
+    for (const house of houses) {
+      await sendHouse(chatId, house, title);
+      await store.addSeen(chatId, [house.id]);
+      await new Promise((r) => setTimeout(r, sendGapMs));
+    }
+  };
+
   // 所有爬取工作排成一條隊伍，同一時間只開一個瀏覽器，也避免重複通知
   let tail = Promise.resolve();
   const enqueue = (job) => {
@@ -46,7 +84,13 @@ export const createChecker = ({ store, tg, fetchHouses, isAllowed = () => true }
     if (!sub || sub.paused) return { status: 'skipped', count: 0 };
 
     houses.sort((a, b) => updateMinutes(a.updateTime) - updateMinutes(b.updateTime));
-    const unseen = await store.filterUnseen(chatId, houses);
+    const unseen = await store.filterLiked(
+      chatId,
+      (await store.filterUnseen(chatId, houses)).map((h) => ({
+        ...h,
+        fingerprint: fingerprint(h),
+      }))
+    );
 
     if (!sub.initialized) {
       // 第一次只預覽最新幾筆，其餘當作已看過，避免洗版
@@ -55,19 +99,13 @@ export const createChecker = ({ store, tg, fetchHouses, isAllowed = () => true }
         chatId,
         `✅ 訂閱 ${subLabel(sub)} 已啟用，目前有 ${houses.length} 筆。先列出最新 ${preview.length} 筆，之後只通知新物件。`
       );
-      for (const batch of buildBatches(preview, `訂閱 ${subLabel(sub)}`)) {
-        await tg.sendMessage(chatId, batch.text);
-      }
+      await sendHouses(chatId, preview, `訂閱 ${subLabel(sub)}`);
       await store.addSeen(chatId, unseen.map((h) => h.id));
       await store.updateSub(chatId, subId, { initialized: true });
       return { status: 'ok', count: preview.length };
     }
 
-    // 每一批送成功才記錄，失敗的下一輪重送
-    for (const batch of buildBatches(unseen, `新物件 ${subLabel(sub)}`)) {
-      await tg.sendMessage(chatId, batch.text);
-      await store.addSeen(chatId, batch.ids);
-    }
+    await sendHouses(chatId, unseen, `新物件 ${subLabel(sub)}`);
     return { status: 'ok', count: unseen.length };
   };
 

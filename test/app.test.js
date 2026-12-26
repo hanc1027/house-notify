@@ -9,7 +9,7 @@ import { createBot, parseAllowed } from '../bot.js';
 import { createCrawler } from '../crawler.js';
 import { createTelegram, TelegramError } from '../telegram.js';
 import { normalizeListUrl } from '../url.js';
-import { buildBatches } from '../format.js';
+
 
 const PORT = 6399;
 const URL_A = 'https://rent.591.com.tw/list?region=1&price=16000$_20000$';
@@ -37,6 +37,10 @@ const setup = async ({ houses = [], allowed = '' } = {}) => {
   await store.register(2);
   const world = { houses, sent: [], calls: [], failSend: null };
   const tg = {
+    async sendPhoto(chatId, photo, text, extra) {
+      if (world.failPhoto) throw new TelegramError('sendPhoto', 400, 'bad image');
+      world.sent.push({ chatId, photo, text, extra });
+    },
     async sendMessage(chatId, text, extra) {
       if (world.failSend?.(text)) throw new TelegramError('sendMessage', 400, 'bad');
       world.sent.push({ chatId, text, extra });
@@ -45,7 +49,7 @@ const setup = async ({ houses = [], allowed = '' } = {}) => {
       world.calls.push({ method, body });
     },
   };
-  const checker = createChecker({ store, tg, fetchHouses: async () => [...world.houses] });
+  const checker = createChecker({ store, tg, fetchHouses: async () => [...world.houses], sendGapMs: 0 });
   const bot = createBot({ store, tg, checker, allowed: parseAllowed(allowed) });
   const say = (id, text) =>
     bot.handleUpdate({ message: { chat: { id, type: 'private' }, from: { id }, text } });
@@ -86,8 +90,7 @@ test('首次只預覽 5 筆；之後只通知新物件，重疊訂閱不重複',
   const { world, checker, say, idle } = await setup({ houses });
   await say(1, URL_A);
   await idle();
-  const preview = world.sent.find((m) => m.text.startsWith('🏠'));
-  assert.equal(preview.text.match(/網址：/g).length, 5);
+  assert.equal(world.sent.filter((m) => m.text.startsWith('🏠')).length, 5);
 
   await say(1, URL_B);
   world.houses.push(house(99));
@@ -160,22 +163,51 @@ test('要先 /start 註冊才能使用；白名單外的人不能註冊', async 
   assert.equal(await store.isRegistered(8), false);
 });
 
-test('訊息分批不超過上限', () => {
-  const houses = Array.from({ length: 30 }, (_, i) => house(i, 'x'.repeat(400)));
-  const batches = buildBatches(houses, 't');
-  assert.ok(batches.every((b) => b.text.length <= 3600));
-  assert.equal(batches.flatMap((b) => b.ids).length, 30);
+test('有圖送圖片；圖片失敗退回純文字', async () => {
+  const { world, checker, say, idle } = await setup({ houses: [house(1)] });
+  await say(1, URL_A);
+  await idle();
+  world.houses.push({ ...house(2), image: 'https://img.example/2.jpg' });
+  await checker.runAll();
+  assert.equal(world.sent.at(-1).photo, 'https://img.example/2.jpg');
+
+  world.failPhoto = true;
+  world.houses.push({ ...house(3), image: 'https://img.example/3.jpg' });
+  await checker.runAll();
+  assert.equal(world.sent.at(-1).photo, undefined);
+  assert.match(world.sent.at(-1).text, /\/3/);
+});
+
+test('不喜歡的房子換了 ID 也不再推播，可取消', async () => {
+  const same = { location: '板橋區', area: '8坪', floor: '3F/5F', contact: '王' };
+  const { world, checker, say, press, idle } = await setup({
+    houses: [{ ...house(1), ...same }],
+  });
+  await say(1, URL_A);
+  await idle();
+  await press(1, 'no:1');
+  assert.equal(world.calls.at(-1).body.reply_markup.inline_keyboard[0][0].callback_data, 'yes:1');
+
+  world.sent.length = 0;
+  world.houses = [{ ...house(2), ...same }, { ...house(3), ...same, floor: '4F/5F' }];
+  await checker.runAll();
+  assert.deepEqual(world.sent.map((m) => m.extra.reply_markup.inline_keyboard[0][0].callback_data), ['no:3']);
+
+  await press(1, 'yes:1');
+  await checker.runAll();
+  assert.equal(world.sent.length, 2);
 });
 
 test('crawler 能在真的瀏覽器裡解析（使用仿造頁面）', async () => {
   const page = http.createServer((_, res) => {
     res.setHeader('content-type', 'text/html; charset=utf-8');
-    res.end('<div class="item" data-id="5"><div class="item-info-title"><a class="link" title="測試" href="/5">測試</a></div></div>');
+    res.end('<div class="item" data-id="5"><div class="image-list"><img data-src="https://img.example/a.jpg"><img data-src="https://img.example/b.jpg"></div><div class="item-info-title"><a class="link" title="測試" href="/5">測試</a></div></div>');
   });
   await new Promise((r) => page.listen(0, '127.0.0.1', r));
   try {
     const houses = await createCrawler({ executablePath: process.env.CHROMIUM_PATH || undefined })(`http://127.0.0.1:${page.address().port}/`);
     assert.equal(houses[0].title, '測試');
+    assert.equal(houses[0].image, 'https://img.example/a.jpg');
   } finally {
     page.close();
   }

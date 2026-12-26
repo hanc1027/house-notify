@@ -1,4 +1,4 @@
-import { escapeHtml, subLabel } from './format.js';
+import { dislikeButton, escapeHtml, subLabel } from './format.js';
 import { extractUrls, normalizeListUrl } from './url.js';
 
 export const COMMANDS = [
@@ -15,6 +15,7 @@ export const COMMANDS = [
 const HELP = [
   '<b>591 租屋訂閱</b>',
   '到 591 勾好條件，把網址直接貼給我就完成訂閱。',
+  '每間房下方的「👎 不喜歡」可讓它之後不再出現。',
   '',
   ...COMMANDS.map((c) => `/${c.command} — ${escapeHtml(c.description)}`),
 ].join('\n');
@@ -193,9 +194,26 @@ export const createBot = ({ store, tg, checker, allowed, maxSubs = 10 }) => {
   };
 
   const onCallback = async ({ id, from, message, data }) => {
-    await tg.call('answerCallbackQuery', { callback_query_id: id });
-    if (!message || !isAllowed(from.id) || !(await store.isRegistered(from.id))) return;
+    const answer = (text) =>
+      tg.call('answerCallbackQuery', { callback_query_id: id, text });
+    if (!message || !isAllowed(from.id) || !(await store.isRegistered(from.id))) {
+      return answer();
+    }
     const chatId = String(message.chat.id);
+
+    const vote = data.match(/^(no|yes):(.+)$/);
+    if (vote) {
+      const [, action, houseId] = vote;
+      const disliked = action === 'no';
+      await store[disliked ? 'dislike' : 'undislike'](chatId, houseId);
+      await answer(disliked ? '之後不再推播這間' : '已取消');
+      return tg.call('editMessageReplyMarkup', {
+        chat_id: chatId,
+        message_id: message.message_id,
+        reply_markup: dislikeButton(houseId, disliked),
+      });
+    }
+    await answer();
     const edit = (text, extra = {}) =>
       tg.call('editMessageText', {
         chat_id: chatId,
