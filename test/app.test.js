@@ -198,6 +198,23 @@ test('不喜歡的房子換了 ID 也不再推播，可取消', async () => {
   assert.equal(world.sent.length, 2);
 });
 
+test('/reset 只清自己的紀錄，重新推播但略過不喜歡的', async () => {
+  const { world, say, press, idle } = await setup({ houses: [house(1), house(2)] });
+  await say(1, URL_A);
+  await say(2, URL_A);
+  await idle();
+  await press(1, 'no:2');
+  world.sent.length = 0;
+  await say(1, '/reset');
+  // 等背景的清除與檢查跑完
+  for (let i = 0; i < 100 && !world.sent.some((m) => m.text.startsWith('檢查完成')); i++) {
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  const pushed = world.sent.filter((m) => m.text.startsWith('🏠'));
+  assert.deepEqual(pushed.map((m) => [m.chatId, m.extra.reply_markup.inline_keyboard[0][0].callback_data]), [['1', 'no:1']]);
+  assert.equal((await store.filterUnseen('2', world.houses)).length, 0);
+});
+
 test('crawler 能在真的瀏覽器裡解析（使用仿造頁面）', async () => {
   const page = http.createServer((_, res) => {
     res.setHeader('content-type', 'text/html; charset=utf-8');

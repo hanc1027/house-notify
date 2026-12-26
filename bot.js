@@ -9,6 +9,7 @@ export const COMMANDS = [
   { command: 'resume', description: '恢復通知：/resume 1 2' },
   { command: 'rename', description: '改名稱：/rename 1 新名稱' },
   { command: 'check', description: '立刻檢查一次' },
+  { command: 'reset', description: '清除我的通知紀錄並重新推播' },
   { command: 'help', description: '使用說明' },
 ];
 
@@ -154,6 +155,13 @@ export const createBot = ({ store, tg, checker, allowed, maxSubs = 10 }) => {
       .finally(() => checking.delete(chatId));
   };
 
+  const reset = async (chatId) => {
+    if (checking.has(chatId)) return tg.sendMessage(chatId, '檢查還在進行中，完成後再試。');
+    await checker.resetSeen(chatId);
+    await tg.sendMessage(chatId, '已清除你的通知紀錄（訂閱與不喜歡標記保留）。');
+    return check(chatId);
+  };
+
   const onMessage = async ({ chat, from, text }) => {
     if (!text || chat.type !== 'private') return;
     const chatId = String(chat.id);
@@ -188,6 +196,10 @@ export const createBot = ({ store, tg, checker, allowed, maxSubs = 10 }) => {
         return rename(chatId, args);
       case 'check':
         return check(chatId);
+      case 'reset':
+        // 不等待：排隊可能要一陣子，不能卡住其他人的指令
+        reset(chatId).catch((e) => console.error('reset:', e.message));
+        return;
       default:
         return tg.sendMessage(chatId, HELP);
     }

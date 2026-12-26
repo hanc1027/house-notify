@@ -91,6 +91,11 @@ export const createStore = (redis) => ({
     );
   },
 
+  // 只清除這個帳號的已通知紀錄
+  async resetSeen(chatId) {
+    await redis.del(seenKey(chatId));
+  },
+
   async clearSeen() {
     const users = await redis.smembers(USERS);
     if (users.length > 0) await redis.del(...users.map(seenKey));

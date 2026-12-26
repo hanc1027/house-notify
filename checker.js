@@ -134,5 +134,8 @@ export const createChecker = ({
     }
   };
 
-  return { checkSub: safeCheck, runAll };
+  // 排進同一條隊伍，避免進行中的檢查在清除後又把紀錄寫回去
+  const resetSeen = (chatId) => enqueue(() => store.resetSeen(chatId));
+
+  return { checkSub: safeCheck, runAll, resetSeen };
 };
